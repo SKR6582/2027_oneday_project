@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@1.0.2", "/tmp/workspace"]
+    },
+    "local-http": {
+      "url": "http://127.0.0.1:8765/mcp"
+    }
+  }
+}

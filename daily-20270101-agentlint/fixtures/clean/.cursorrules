@@ -1,0 +1,4 @@
+# Cursor rules
+
+Follow AGENTS.md. Use `scripts/check.sh` before opening a pull request.
+Keep edits minimal and avoid reformatting unrelated files.
