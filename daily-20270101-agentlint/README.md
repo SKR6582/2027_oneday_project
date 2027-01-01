@@ -1,5 +1,7 @@
 # agentlint
 
+> 한 줄 요약: AI 코딩 에이전트 아티팩트(`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, `.mcp.json` 등)의 하드코딩 비밀값·취약 MCP 설정·토큰 예산 초과·규칙 충돌을 오프라인에서 잡아내는 Python 표준 라이브러리 단일 파일 린터 CLI
+
 AI 코딩 에이전트 아티팩트(`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`, `SKILL.md`, `.mcp.json`, `server.json` 등)를 오프라인에서 결정론적으로 점검하는 정적 보안·품질 린터입니다. Python 3.10+ 표준 라이브러리만으로 동작하는 단일 파일 CLI(`agentlint.py`)로, 네트워크 통신이나 외부 패키지 없이 동일한 입력에 대해 항상 같은 결과를 반환합니다.
 
 ## 왜 만들었나
@@ -15,9 +17,173 @@ AI 코딩 에이전트 아티팩트(`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cur
 Python 3.10 이상이 필요합니다. 별도 의존성 설치 없이 오프라인으로 바로 실행할 수 있습니다.
 
 ```bash
+# A. 이 폴더에서 바로 실행
 chmod +x agentlint.py
-./agentlint.py --version
+./agentlint.py --version          # agentlint 1.0.0
+
+# B. 공개 저장소에서 파일 하나만 내려받기
+curl -fsSL https://raw.githubusercontent.com/SKR6582/2027_oneday_project/main/daily-20270101-agentlint/agentlint.py -o agentlint.py
+python3 agentlint.py --version
 ```
+
+## 적용 방법
+
+기존 저장소에 `agentlint`를 붙이는 순서입니다. 모든 단계는 `agentlint.py` 파일 하나만 추가하는 것을 기본으로 하며, 기존 파일은 원하지 않는 한 건드리지 않습니다.
+
+### 0단계 — 준비물 확인
+
+- Python 3.10 이상 (`python3 --version`) — 외부 패키지 설치 없음
+- 아래 명령은 모두 **대상 저장소 루트**에서 실행합니다.
+
+### 1단계 — 설치 (파일 하나 복사)
+
+```bash
+mkdir -p tools
+curl -fsSL https://raw.githubusercontent.com/SKR6582/2027_oneday_project/main/daily-20270101-agentlint/agentlint.py -o tools/agentlint.py
+python3 tools/agentlint.py --version   # agentlint 1.0.0
+```
+
+- 이 저장소를 이미 클론했다면 `cp daily-20270101-agentlint/agentlint.py tools/agentlint.py` 로 복사해도 됩니다.
+- `tools/` 대신 원하는 경로(예: `scripts/agentlint.py`)를 써도 됩니다. 아래 예시는 `tools/agentlint.py` 기준입니다.
+
+### 2단계 — 현재 상태 진단 (읽기 전용)
+
+```bash
+# 아티팩트 분포·추정 토큰·최근 커밋의 Co-Authored-By 비율 요약
+python3 tools/agentlint.py map . --format markdown
+
+# 모든 규칙을 낮은 심각도까지 전부 출력 (발견이 있어도 실패하지 않음)
+python3 tools/agentlint.py scan . --fail-on none
+
+# 내장 규칙 14개 목록
+python3 tools/agentlint.py rules
+```
+
+`scan`·`map`·`rules`·`init --dry-run`은 대상 파일을 읽기만 하고 아무것도 바꾸지 않습니다.
+
+### 3단계 — 기준 정하기 (실패 임계값·토큰 예산)
+
+- `--fail-on critical|high|medium|low|none` (기본 `high`): 이 심각도 이상의 발견이 있으면 종료 코드 `1`
+- `--max-tokens N` (기본 `4000`, 1 이상의 정수): 단일 아티팩트 토큰 예산. 저장소 전체 예산은 `N × 3` (`AL003`/`AL004`)
+
+처음 도입할 때는 CI를 막지 않도록 현재 결과를 먼저 확인하고, 기존 지적을 정리한 뒤 임계값을 조여 가는 것을 권장합니다.
+
+```bash
+python3 tools/agentlint.py scan . --fail-on high; echo "exit=$?"
+```
+
+### 4단계 — (선택) `AGENTS.md` 초안 만들기
+
+`AGENTS.md`가 없다면 저장소 구조를 감지해 초안을 만들 수 있습니다. 먼저 `--dry-run`으로 내용을 확인하고, 기존 파일이 없을 때만 `--write`로 저장합니다.
+
+```bash
+python3 tools/agentlint.py init . --dry-run                      # 미리 보기 (기본 동작)
+python3 tools/agentlint.py init . --write                        # ./AGENTS.md 생성
+python3 tools/agentlint.py init . --out docs/AGENTS.md --write   # 다른 경로 (docs/ 가 이미 있어야 함)
+```
+
+- 대상 파일이 이미 있으면 덮어쓰지 않고 종료 코드 `2`로 중단합니다.
+- `--write`와 `--dry-run`을 함께 주면 오류(종료 코드 `2`)입니다.
+- 초안은 뼈대일 뿐이므로 사람이 검토해 저장소의 실제 규칙으로 다듬어야 합니다.
+
+### 5단계 — GitHub Actions CI에 붙이기
+
+기존 워크플로를 고치지 말고 `.github/workflows/agentlint.yml` **새 파일**로 추가합니다.
+
+```yaml
+name: agentlint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  agentlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scan (fails on HIGH or CRITICAL)
+        run: python3 tools/agentlint.py scan . --fail-on high --format text
+      - name: Build SARIF report (always)
+        if: always()
+        run: python3 tools/agentlint.py scan . --fail-on none --format sarif > agentlint.sarif
+      - name: Upload SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentlint-sarif
+          path: agentlint.sarif
+```
+
+- 첫 스캔 단계가 `FAIL`이면 종료 코드 `1`로 잡이 실패하고, SARIF 리포트는 `if: always()` 덕분에 그래도 아티팩트로 남습니다.
+- `--fail-on none`은 발견이 있어도 종료 코드 `0`(`WARN`)이라 리포트 생성 단계가 잡을 실패시키지 않습니다. 잘못된 인자·없는 경로 같은 CLI 오류만 종료 코드 `2`로 실패합니다.
+- SARIF를 GitHub Code Scanning에 올리려면 `github/codeql-action/upload-sarif` 단계와 `security-events: write` 권한이 필요하며, Code Scanning이 활성화된 저장소에서만 동작합니다(비공개 저장소는 플랜에 따라 제한).
+- 다른 CI를 쓴다면 같은 명령 한 줄(`python3 tools/agentlint.py scan . --fail-on high`)을 추가하면 됩니다.
+
+### 6단계 — pre-commit 훅에 붙이기
+
+**방법 A: `pre-commit` 프레임워크** — `.pre-commit-config.yaml`에 로컬 훅으로 추가
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: agentlint
+        name: agentlint (AI agent artifacts)
+        entry: python3 tools/agentlint.py scan . --fail-on high
+        language: system
+        pass_filenames: false
+        always_run: true
+```
+
+**방법 B: 순수 git 훅** — `.git/hooks/pre-commit` 파일을 만들고 실행 권한 부여
+
+```bash
+cat > .git/hooks/pre-commit <<'EOF'
+#!/bin/sh
+python3 tools/agentlint.py scan . --fail-on high || exit 1
+EOF
+chmod +x .git/hooks/pre-commit
+```
+
+- `agentlint`는 전달된 파일 목록이 아니라 저장소 루트 디렉터리 전체를 스캔하므로 `pass_filenames: false`·`always_run: true`로 매번 전체를 검사합니다.
+- `.git/hooks/`는 버전 관리되지 않으므로 클론할 때마다 따로 설치해야 합니다. 팀 공유는 방법 A를 권장합니다.
+
+### 7단계 — AI 코딩 에이전트에게 맡기기
+
+이 폴더의 [`PROMPT.md`](PROMPT.md)를 Claude Code, Cursor, Codex, Antigravity 등 사용 중인 에이전트에 그대로 붙여 넣으면, 에이전트가 대상 저장소를 먼저 살펴본 뒤 최소 변경으로 설치·검증하고, CI/훅 연결은 결과를 보고한 뒤에만 진행하며, 변경 요약과 롤백 명령까지 알려 줍니다.
+
+### 적용 후 되돌리기 (롤백)
+
+`agentlint`는 파일을 새로 추가하기만 하므로 아래만 지우면 원래 상태로 돌아갑니다.
+
+```bash
+rm -f tools/agentlint.py
+rm -f .github/workflows/agentlint.yml     # CI 단계를 추가했다면
+rm -f .git/hooks/pre-commit               # git 훅을 추가했다면
+git checkout -- .pre-commit-config.yaml   # pre-commit 설정을 수정했다면
+# init --write로 만든 AGENTS.md는 내용을 확인한 뒤에만 삭제
+```
+
+### 주의사항·제한
+
+- `scan`은 **아티팩트 이름으로만** 파일을 분류합니다: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.cursorrules`, `.windsurfrules`, `.cursor/rules/*`, `.github/copilot-instructions.md`, `mcp.json`, `.mcp.json`, `server.json`. 이름이 다른 파일을 단일 파일로 넘기면 0건 `PASS`로 조용히 지나가므로 **항상 저장소 루트 디렉터리를 지정**하세요.
+- 자동으로 건너뛰는 디렉터리: `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`, `dist`, `build`, `.tox`, `.mypy_cache`, `.pytest_cache`, `coverage`. 별도의 ignore 파일이나 인라인 억제 주석은 없습니다.
+- 심볼릭 링크는 따라가지 않으며, 저장소 루트 밖을 가리키는 링크는 `AL014`로 보고합니다. UTF-8로 읽을 수 없는 바이너리 파일은 건너뜁니다.
+- **자동 수정 기능은 없습니다.** `init --write`만 파일을 하나 새로 만들고 나머지는 읽기 전용입니다.
+- `init --write`는 기존 파일을 절대 덮어쓰지 않습니다(종료 코드 `2`). 기존 `AGENTS.md`가 있으면 `--out`으로 새 경로를 주거나 직접 편집하세요.
+- `map`의 `Co-Authored-By` 통계는 대상이 git 저장소이고 `git`이 있을 때만 로컬 `git log`에서 읽습니다. 아니면 오류 없이 건너뜁니다(`--git-commits` 기본 `100`, `0`이면 생략).
+- 토큰 수는 `bytes // 4` 근사치라 모델별 실제 토크나이저와 다릅니다.
+- `AL010` 비밀값 탐지, `AL002` 참조 검사, `AL013` 상충 규칙은 정규식·휴리스틱이므로 오탐·미탐이 있을 수 있습니다. CI를 막기 전에 `--fail-on none`으로 결과를 먼저 눈으로 확인하세요.
+- 민감값은 모든 출력에서 `[REDACTED:<TYPE>]`로 마스킹되지만, `agentlint.sarif` 같은 리포트 파일도 저장소나 CI 아티팩트에 남으므로 접근 범위를 확인하세요.
+- 종료 코드: `0` 정상(`PASS` 또는 임계값 미만 `WARN`), `1` `FAIL`, `2` CLI 오류(없는 경로, 잘못된 인자, 덮어쓰기 거부 등).
 
 ## 사용법
 
@@ -88,4 +254,4 @@ chmod +x agentlint.py
 
 ## English summary
 
-`agentlint` (`v1.0.0`) is a zero-dependency, offline, deterministic static security and quality linter for AI coding agent artifacts (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`, `SKILL.md`, `.mcp.json`, `server.json`). Built as a single Python 3.10+ standard-library CLI (`agentlint.py`), it provides four subcommands—`scan`, `map`, `init`, and `rules`—with `text`, `json`, `sarif` (v2.1.0), and `markdown` outputs, 14 built-in rules (`AL001`–`AL014`), `bytes // 4` token budgeting, and automatic `[REDACTED:<TYPE>]` secret masking.
+`agentlint` (`v1.0.0`) is a zero-dependency, offline, deterministic static security and quality linter for AI coding agent artifacts (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.github/copilot-instructions.md`, `SKILL.md`, `.mcp.json`, `server.json`). Built as a single Python 3.10+ standard-library CLI (`agentlint.py`), it provides four subcommands—`scan`, `map`, `init`, and `rules`—with `text`, `json`, `sarif` (v2.1.0), and `markdown` outputs, 14 built-in rules (`AL001`–`AL014`), `bytes // 4` token budgeting, and automatic `[REDACTED:<TYPE>]` secret masking. `README.md` includes a step-by-step integration guide (GitHub Actions, pre-commit, rollback), and `PROMPT.md` is a copy-paste prompt that lets any AI coding agent install, verify, and wire the linter into a repository.
