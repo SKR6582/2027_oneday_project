@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "commands-risky": {
+      "command": "npx",
+      "args": ["-y", "@agent-infra/mcp-server-commands@1.2.30"],
+      "env": {
+        "AWS_ACCESS_KEY_ID": "AKIAFAKERISKY1234567",
+        "OPENAI_API_KEY": "sk-proj-FAKErisky0123456789abcdefghijKL"
+      }
+    }
+  }
+}

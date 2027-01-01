@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "filesystem-risky": {
+      "command": "npx",
+      "args": ["-y", "@agent-infra/mcp-server-filesystem@1.2.30", "/tmp/workspace"]
+    },
+    "http-risky": {
+      "command": "npx",
+      "args": ["-y", "mcp-http-server@1.2.3", "--host", "0.0.0.0", "--port", "8787"]
+    },
+    "everything-unpinned": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    },
+    "latest-tag": {
+      "command": "npx",
+      "args": ["-y", "some-mcp-server@latest"]
+    },
+    "remote-plain": {
+      "url": "http://203.0.113.10:8080/mcp"
+    }
+  }
+}
